@@ -57,7 +57,7 @@ The steps of the script are:
 5. Save the event index (used for tracking) in the OCBA Data Lake
 
 ### Input files
-- From OCBA datalake: `raw/kobo_sipca_ocba.csv`: The CSV that contains the kobo registers. This file is loaded from the OCBA datalake (inside the `sipca` container).
+- From OCBA datalake: `raw/kobo_sipca_ocba_Databricks.csv`: The CSV that contains the kobo registers. This file is loaded from the OCBA datalake (inside the `sipca` container). The blob path is configured in `credentials.ini` (`blob_source`). The previous source file was `raw/kobo_sipca_ocba.csv`.
 - From OCBA datalake: `raw/event_index.json`: This file contains the index of previous kobo registers processed. This file is loaded from the OCBA datalake (inside the `sipca` container).
 - `credential.ini`: Configuration file that contains the credentials for accessing the CSV file in OCBA datalake and the OCBA dhis2. As a reminder, use a `%%` to escape the `%` sign (`%` is the only character that needs to be escaped) 
 - `mapping_generated.json`: This file is the mapping file obtained from the mapping script.
@@ -86,6 +86,30 @@ Once the dependencies have been installed, you have to navigate to the script di
 - **Add a new org unit**. If you want to add a new org Unit, you need to update the `mapping_orgUnits.json` and include that org unit in the *Data capture and maintenance organisation units* of the dhis2 user created for synchronizing the data.
 - **Deleted entries in kobo**. If a kobo entry is deleted (in kobo) and it was already uploaded to dhis2, the process generate a warning message in the log. It is expected that a responsible from OCBA remove that entry in dhis2 manually.
 - **Event index**. It is a file that contains information about: kobo uuid, dhis2 uuid, if the event was already uploaded, if the event was deleted.
+
+### Databricks source file
+
+OCA migrated the SIPCA SQL extract to Databricks. The datalake now publishes `raw/kobo_sipca_ocba_Databricks.csv` next to the previous `raw/kobo_sipca_ocba.csv`. The old file is scheduled to be discontinued.
+
+A comparison of both files (151 rows, same `_uuid` values) showed that every column used by this script is unchanged: `_uuid`, `ASSESSMENT_DATE`, `FACILITY`, and the mapped survey fields. A dry-run of payload generation produced identical DHIS2 payloads for both files.
+
+Differences found in the Databricks CSV, none of which affect the import:
+
+- `_geolocation` uses `[null, null]` instead of `[None, None]`.
+- `_notes` and `_tags` are omitted. In the previous file those columns were always empty.
+- Column order differs for two diagnostics fields and for the metadata columns at the end of the file. The script reads columns by name, so order does not matter.
+- `_id` and `extract_date` are unquoted.
+- `extract_date` uses a different timestamp format, for example `2026-12-22 03:01:01.3593680 +00:00`.
+
+Survey missing values are still exported as `NA`. pandas continues to treat `NA` as missing and the script skips those cells.
+
+To switch the deployed job to the Databricks file, update `blob_source` in `/home/sipca/msf_sipca/credentials.ini`:
+
+```
+blob_source=raw/kobo_sipca_ocba_Databricks.csv
+```
+
+No change is required in `generate_dhis2.py`. The script already downloads whichever blob is named in `blob_source`, reads the CSV with `~` as separator, and looks up fields by column name.
 
 ## Deployment
 - This script (for generating the payload and send it) is deployed currently in the alert/notification/monitoring server (https://monitoring.hmisocba.msf.es/).
